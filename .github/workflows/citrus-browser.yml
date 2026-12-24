@@ -1,0 +1,28 @@
+name: Citrus Browser APK
+on:
+  push:
+    paths:
+      - 'browser/**'
+      - '.github/workflows/citrus-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - run: gradle -p browser assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Citrus-Dev-Browser-APK
+          path: browser/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
