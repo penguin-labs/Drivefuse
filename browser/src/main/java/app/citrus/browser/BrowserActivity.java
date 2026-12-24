@@ -729,8 +729,7 @@ public class BrowserActivity extends Activity {
     private static String clean(String val){
         if(val==null)return "";
         String s=val.substring(0,Math.min(val.length(),12500));
-        s=s.replaceAll("(?i)(authorization|proxy-authorization|cookie|set-cookie|password|passwd|access_token|refresh_token|id_token|session|client_secret|api_key|credential)(\\\\?\\\"?\\s*[:=]\\s*\\\\?\\\"?)[^\\s&;,}\\\"\\\\]+","$1$2[redacted]");
-        s=s.replaceAll("(?i)((?:token|auth|secret|password|api_key|session)=)[^&\\s]+","$1[redacted]");
+        s=s.replaceAll("(?i)((?:access_token|refresh_token|id_token|token|password|api_key|session|client_secret|secret)=)[^&\\s]+", "$1[redacted]");
         return s;
     }
     private String safeHeaderMap(Map<String,String> headers){
@@ -740,8 +739,8 @@ public class BrowserActivity extends Activity {
             String key=h.getKey();
             if(key==null)continue;
             if(key.matches("(?i).*(authorization|cookie|token|secret|credential|password|api.key).*"))
-                b.append(key).append(": [redacted]\\n");
-            else b.append(key).append(": ").append(clean(h.getValue())).append("\\n");
+                b.append(key).append(": [redacted]\n");
+            else b.append(key).append(": ").append(clean(h.getValue())).append("\n");
         }
         return b.toString();
     }
@@ -774,7 +773,7 @@ public class BrowserActivity extends Activity {
         capture.setOnClickListener(v->{
             capturePayload=!capturePayload;
             Tab activeTab=active();
-            if(activeTab!=null)activeTab.web.evaluateJavascript("window.__citrusCapture="+capturePayload+";void 0;",null);
+            if(activeTab!=null)activeTab.web.evaluateJavascript("window.__citrusCapture="+capturePayload+";try{sessionStorage.setItem('__citrusCapture','"+(capturePayload?"yes":"no")+"')}catch(e){};void 0;",null);
             renderNetwork(devInput.getText().toString());
             toast(capturePayload?"Text response capture enabled for this tab":"Response capture disabled");
         });
@@ -837,18 +836,18 @@ public class BrowserActivity extends Activity {
     private String networkDetailsText(NetEntry e,String mode){
         switch(mode){
             case "Headers":
-                return "General\\nURL: "+e.url+"\\nMethod: "+e.method+"\\nStatus: "+(e.status<0?"not exposed by WebView":e.status)
-                    +"\\nSource: "+e.resource+"\\n\\nREQUEST HEADERS\\n"+(e.requestHeaders.isEmpty()?"Not available":e.requestHeaders)
-                    +"\\n\\nRESPONSE HEADERS\\n"+(e.responseHeaders.isEmpty()?"Not available for this resource":e.responseHeaders);
+                return "General\nURL: "+e.url+"\nMethod: "+e.method+"\nStatus: "+(e.status<0?"not exposed by WebView":e.status)
+                    +"\nSource: "+e.resource+"\n\nREQUEST HEADERS\n"+(e.requestHeaders.isEmpty()?"Not available":e.requestHeaders)
+                    +"\n\nRESPONSE HEADERS\n"+(e.responseHeaders.isEmpty()?"Not available for this resource":e.responseHeaders);
             case "Payload":
-                return e.requestBody.isEmpty()?"Request payload not available. Static resources and many native WebView requests do not expose POST bodies.":"REQUEST PAYLOAD\\n\\n"+e.requestBody;
+                return e.requestBody.isEmpty()?"Request payload not available. Static resources and many native WebView requests do not expose POST bodies.":"REQUEST PAYLOAD\n\n"+e.requestBody;
             case "Response":
-                return e.responseBody.isEmpty()?"Response preview not captured. Enable text capture and reload; only eligible fetch/XHR text responses can be inspected.":"RESPONSE PREVIEW\\n\\n"+e.responseBody;
+                return e.responseBody.isEmpty()?"Response preview not captured. Enable text capture and reload; only eligible fetch/XHR text responses can be inspected.":"RESPONSE PREVIEW\n\n"+e.responseBody;
             default:
                 return "Start: "+new SimpleDateFormat("HH:mm:ss.SSS",Locale.US).format(new Date(e.started))
-                    +"\\nElapsed: "+(e.elapsed<0?"Not exposed by WebView":e.elapsed+" ms")
-                    +"\\nStatus: "+(e.status<0?"Unknown":e.status)
-                    +"\\n\\nTiming for fetch/XHR comes from page-side measurement; it is not the full browser timing waterfall.";
+                    +"\nElapsed: "+(e.elapsed<0?"Not exposed by WebView":e.elapsed+" ms")
+                    +"\nStatus: "+(e.status<0?"Unknown":e.status)
+                    +"\n\nTiming for fetch/XHR comes from page-side measurement; it is not the full browser timing waterfall.";
         }
     }
 

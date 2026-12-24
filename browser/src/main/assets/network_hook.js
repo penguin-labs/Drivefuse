@@ -2,7 +2,7 @@
   'use strict';
   if (window.__citrusHookInstalled) return;
   Object.defineProperty(window, '__citrusHookInstalled', {value:true});
-  window.__citrusCapture=false;
+  try { window.__citrusCapture=sessionStorage.getItem('__citrusCapture')==='yes'; } catch(e) { window.__citrusCapture=false; }
   var sequence=0;
   function redact(s) {
     if (typeof s!=='string') { try{s=String(s)}catch(e){return '[unavailable]'} }
@@ -46,7 +46,7 @@
         url=typeof input==='string'?input:input&&input.url?input.url:String(input);
         method=(init&&init.method)||(input&&input.method)||'GET';
         headers=safeHeaders((init&&init.headers)||(input&&input.headers));
-        body=init&&init.body?preview(init.body):'';
+        body=window.__citrusCapture&&init&&init.body?preview(init.body):'';
       }catch(e){}
       report({id:id,type:'fetch',method:String(method).toUpperCase(),url:String(url),requestHeaders:headers,
         requestBody:body});
@@ -86,7 +86,7 @@
       if(m){
         m.started=performance.now();
         report({id:m.id,type:'xhr',method:m.method,url:m.url,requestHeaders:m.headers.join('\n'),
-          requestBody:preview(body)});
+          requestBody:window.__citrusCapture?preview(body):''});
         this.addEventListener('loadend',function(){
           var out={id:m.id,type:'xhr',elapsed:Math.round(performance.now()-m.started)};
           try {out.status=self.status;out.responseHeaders=redact(self.getAllResponseHeaders())}catch(e){}
