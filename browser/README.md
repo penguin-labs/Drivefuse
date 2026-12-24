@@ -28,3 +28,6 @@ Website JavaScript is enabled; webview file access and mixed HTTP/HTTPS content 
 
 ## Upstream
 The optional embedded inspector is Eruda: https://github.com/liriliri/eruda. Loaded from https://cdn.jsdelivr.net/npm/eruda/eruda.min.js when the user presses the on-page tools button.
+
+## Direct APK download
+When the GitHub Actions release-publishing step succeeds, download `Citrus-Dev-Browser-v0.1.0-debug.apk` from the `citrus-dev-v0.1.0` GitHub Release. Alternatively, download and unzip the workflow's APK artifact.

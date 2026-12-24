@@ -309,9 +309,12 @@ public class BrowserActivity extends Activity {
             }
             @Override public boolean onCreateWindow(WebView view,boolean dialog,boolean userGesture,Message msg){
                 if(!userGesture||tabs.size()>=12)return false;
-                addTab(null);
+                Tab popup=new Tab();
+                popup.web=createWebView(popup);
+                tabs.add(popup);
+                switchTab(tabs.size()-1);
                 WebView.WebViewTransport transport=(WebView.WebViewTransport)msg.obj;
-                transport.setWebView(active().web);
+                transport.setWebView(popup.web);
                 msg.sendToTarget();
                 return true;
             }
@@ -495,7 +498,7 @@ public class BrowserActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Clear website data?")
             .setMessage("Clear cookies, cache, HTML5 storage and browsing history. Open tabs will remain.")
             .setPositiveButton("Clear",(d,n)->{
-                CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().flush();
+                android.webkit.CookieManager.getInstance().removeAllCookies(null);android.webkit.CookieManager.getInstance().flush();
                 WebStorage.getInstance().deleteAllData();
                 for(Tab t:tabs)t.web.clearCache(true);
                 store("history",new JSONArray());toast("Website data cleared");
@@ -509,7 +512,7 @@ public class BrowserActivity extends Activity {
             r.setTitle(name);r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             if(mime!=null&&!mime.isEmpty())r.setMimeType(mime);
             if(agent!=null)r.addRequestHeader("User-Agent",agent);
-            String cookie=CookieManager.getInstance().getCookie(url);
+            String cookie=android.webkit.CookieManager.getInstance().getCookie(url);
             if(cookie!=null)r.addRequestHeader("Cookie",cookie);
             if(Build.VERSION.SDK_INT>=29)r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,name);
             else r.setDestinationInExternalFilesDir(this,Environment.DIRECTORY_DOWNLOADS,name);
