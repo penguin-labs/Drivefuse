@@ -9,6 +9,9 @@ import android.net.Uri;
 import android.view.*;
 import android.view.inputmethod.*;
 import android.webkit.*;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import androidx.webkit.WebMessageCompat;
 import android.widget.*;
 import org.json.*;
 import java.io.*;
@@ -17,14 +20,16 @@ import java.text.*;
 import java.util.*;
 
 public class BrowserActivity extends Activity {
-    private static final int BG=0xff0b1020, SURFACE=0xff151f31, RAISED=0xff202e43,
-            TEXT=0xffecf3ff, MUTED=0xff9aaac2, ACCENT=0xff64e3c4;
+    private static final int BG=0xff090f1c, SURFACE=0xff131f30, RAISED=0xff233249,
+            TEXT=0xfff0f7ff, MUTED=0xffa4b8ce, ACCENT=0xff70edd0;
     private static final String HOME="https://citrus.home/";
     private final ArrayList<Tab> tabs=new ArrayList<>();
-    private LinearLayout root, tabRow, devPanel;
+    private LinearLayout root, tabRow, devPanel, devBody;
     private FrameLayout webHost;
     private EditText address, devInput;
     private TextView devOutput, progressLabel;
+    private boolean devExpanded=false;
+    private boolean capturePayload=false;
     private ProgressBar progress;
     private int selected=-1;
     private boolean devOpen=false;
@@ -34,12 +39,20 @@ public class BrowserActivity extends Activity {
     private static final int FILE_PICK=219;
     private TextView menuAnchor;
 
+    private static class NetEntry {
+        String id="",method="GET",url="",resource="WebView",requestHeaders="",requestBody="",
+               responseHeaders="",responseBody="",error="";
+        long started=System.currentTimeMillis();
+        int status=-1,elapsed=-1;
+    }
     private static class Tab {
         WebView web;
         String title="New tab", url="";
         boolean desktop=false;
         final ArrayList<String> console=new ArrayList<>();
         final ArrayList<String> network=new ArrayList<>();
+        final ArrayList<NetEntry> traffic=new ArrayList<>();
+        int nextRequest=0;
     }
 
     @Override public void onCreate(Bundle b) {
@@ -84,9 +97,9 @@ public class BrowserActivity extends Activity {
         LinearLayout header=horizontal();
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(10),dp(7),dp(10),dp(5));
-        TextView mark=control("C",18,ACCENT,38,38);
+        TextView mark=control("◉",24,ACCENT,38,38);
         mark.setTypeface(null,android.graphics.Typeface.BOLD);
-        mark.setBackground(shape(RAISED,14));
+        mark.setBackground(shape(RAISED,16));
         mark.setOnClickListener(v->loadHome());
         header.addView(mark);
         address=new EditText(this);
@@ -94,10 +107,10 @@ public class BrowserActivity extends Activity {
         address.setTextSize(14);
         address.setTextColor(TEXT);
         address.setHintTextColor(MUTED);
-        address.setHint("Search or enter URL");
+        address.setHint("Search or enter a website");
         address.setSelectAllOnFocus(true);
         address.setPadding(dp(12),0,dp(10),0);
-        address.setBackground(shape(SURFACE,16));
+        address.setBackground(shape(SURFACE,18));
         address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
         address.setImeOptions(EditorInfo.IME_ACTION_GO);
         address.setOnEditorActionListener((v,action,event)->{
@@ -110,7 +123,7 @@ public class BrowserActivity extends Activity {
         LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(0,dp(42),1);
         ap.setMargins(dp(8),0,dp(6),0);
         header.addView(address,ap);
-        TextView reload=control("⟳",24,TEXT,36,42);
+        TextView reload=control("↻",26,TEXT,36,42);
         reload.setContentDescription("Reload page");
         reload.setOnClickListener(v->{Tab t=active();if(t!=null)t.web.reload();});
         header.addView(reload);
@@ -148,20 +161,22 @@ public class BrowserActivity extends Activity {
         bottom.setBackgroundColor(SURFACE);
         bottomAction(bottom,"‹","Back",()->goBack());
         bottomAction(bottom,"›","Forward",()->{Tab t=active();if(t!=null&&t.web.canGoForward())t.web.goForward();});
-        bottomAction(bottom,"⌂","Home",()->loadHome());
-        bottomAction(bottom,"▣","Tabs",()->showTabs());
-        bottomAction(bottom,"</>","DevTools",()->toggleDev());
-        bottomAction(bottom,"☆","Bookmark",()->toggleBookmark());
+        bottomAction(bottom,"⌂","Start",()->loadHome());
+        bottomAction(bottom,"▢","Tabs",()->showTabs());
+        bottomAction(bottom,"⌘","Inspect",()->toggleDev());
+        bottomAction(bottom,"☆","Save",()->toggleBookmark());
         root.addView(bottom,new LinearLayout.LayoutParams(-1,dp(54)));
     }
 
     private void makeDevPanel(){
         LinearLayout heading=horizontal(); heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.setPadding(dp(10),dp(5),dp(8),0);
-        TextView title=text("DEVTOOLS",12,ACCENT); title.setTypeface(null,1);
+        TextView title=text("◈  CITRUS LAB  /  DEVTOOLS",12,ACCENT); title.setTypeface(null,1);
         heading.addView(title,new LinearLayout.LayoutParams(0,dp(32),1));
-        TextView onPage=control("On-page ↗",12,TEXT,98,32);
+        TextView onPage=control("INSPECT ↗",11,TEXT,92,32);
         onPage.setOnClickListener(v->injectEruda()); heading.addView(onPage);
+        TextView expand=control("⤢",20,ACCENT,32,32);
+        expand.setOnClickListener(v->{devExpanded=!devExpanded;sizeDevPanel();}); heading.addView(expand);
         TextView close=control("×",23,TEXT,35,32);
         close.setOnClickListener(v->toggleDev()); heading.addView(close);
         devPanel.addView(heading);
@@ -170,7 +185,13 @@ public class BrowserActivity extends Activity {
         LinearLayout modes=horizontal();
         for(String m:new String[]{"Console","Elements","Network","Sources","Storage"}){
             TextView chip=text(m,12,TEXT);
-            chip.setPadding(dp(10),dp(9),dp(10),dp(9));
+            chip.setPadding(dp(13),dp(10),dp(13),dp(10));
+            chip.setTypeface(null,android.graphics.Typeface.BOLD);
+            if(m.equals("Network"))chip.setText("◉ Network");
+            if(m.equals("Console"))chip.setText("⌘ Console");
+            chip.setBackground(shape(m.equals("Console")?RAISED:SURFACE,12));
+            LinearLayout.LayoutParams chipLp=new LinearLayout.LayoutParams(-2,-2);chipLp.setMargins(dp(3),dp(1),dp(3),dp(2));
+            chip.setLayoutParams(chipLp);
             chip.setOnClickListener(v->{devMode=m; refreshDev();});
             modes.addView(chip);
         }
@@ -181,7 +202,11 @@ public class BrowserActivity extends Activity {
         devOutput.setTextIsSelectable(true);
         ScrollView scroll=new ScrollView(this);
         scroll.setFillViewport(false);
-        scroll.addView(devOutput);
+        devBody=new LinearLayout(this);
+        devBody.setOrientation(LinearLayout.VERTICAL);
+        devBody.setPadding(dp(5),dp(6),dp(5),dp(8));
+        devBody.addView(devOutput);
+        scroll.addView(devBody);
         devPanel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
 
         LinearLayout entry=horizontal();
@@ -196,7 +221,7 @@ public class BrowserActivity extends Activity {
         devInput.setImeOptions(EditorInfo.IME_ACTION_GO);
         devInput.setOnEditorActionListener((v,a,e)->{runDevInput();return true;});
         entry.addView(devInput,new LinearLayout.LayoutParams(0,dp(38),1));
-        TextView run=control("RUN",12,BG,62,38);
+        TextView run=control("GO ↗",12,BG,62,38);
         run.setBackground(shape(ACCENT,10));
         LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(dp(62),dp(38));
         rp.setMargins(dp(7),0,0,0);
@@ -212,6 +237,7 @@ public class BrowserActivity extends Activity {
         item.addView(main,new LinearLayout.LayoutParams(-1,dp(25)));
         TextView label=text(caption,10,MUTED); label.setGravity(Gravity.CENTER);
         item.addView(label);
+        item.setBackground(shape((symbol.equals("⌘")&&devOpen)?RAISED:SURFACE,12));
         item.setOnClickListener(v->action.run());
         bar.addView(item,new LinearLayout.LayoutParams(0,-1,1));
     }
@@ -241,6 +267,7 @@ public class BrowserActivity extends Activity {
     private WebView createWebView(Tab t){
         WebView w=new WebView(this);
         w.setBackgroundColor(0xfffbfbfd);
+        setupNetworkHook(w,t);
         WebSettings s=w.getSettings();
         s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
         s.setSupportZoom(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
@@ -271,13 +298,20 @@ public class BrowserActivity extends Activity {
                 if(t==active())updateChrome();
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest req){
-                if(t.network.size()<400){
-                    String url=req.getUrl().toString();
-                    if(!url.startsWith("data:")){
-                        runOnUiThread(()->append(t.network,req.getMethod()+"  "+url,true,t));
-                    }
+                String url=req.getUrl().toString();
+                if(url.startsWith("http://")||url.startsWith("https://")){
+                    String method=req.getMethod();
+                    String headers=safeHeaderMap(req.getRequestHeaders());
+                    runOnUiThread(()->recordRequest(t,method,url,headers));
                 }
-                return null; // WebView handles the actual request.
+                return null; // Let Chromium load the actual response.
+            }
+            @Override public void onReceivedHttpError(WebView view,WebResourceRequest req,WebResourceResponse response){
+                if(response==null)return;
+                String url=req.getUrl().toString();
+                int status=response.getStatusCode();
+                String headers=safeHeaderMap(response.getResponseHeaders());
+                runOnUiThread(()->markHttpError(t,url,status,headers));
             }
             @Override public void onReceivedSslError(WebView v,SslErrorHandler h,android.net.http.SslError e){
                 h.cancel(); toast("Blocked invalid HTTPS certificate");
@@ -341,12 +375,12 @@ public class BrowserActivity extends Activity {
             final int index=i;
             Tab t=tabs.get(i);
             LinearLayout pill=horizontal();pill.setGravity(Gravity.CENTER_VERTICAL);
-            pill.setBackground(shape(i==selected?RAISED:SURFACE,13));
+            pill.setBackground(shape(i==selected?RAISED:SURFACE,14));
             LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(dp(146),dp(34));
             pp.setMargins(dp(3),0,dp(3),0);
             TextView name=text(t.title,12,i==selected?ACCENT:MUTED);
             name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            name.setPadding(dp(12),0,dp(2),0);
+            name.setPadding(dp(13),0,dp(3),0);
             pill.addView(name,new LinearLayout.LayoutParams(0,-1,1));
             TextView x=control("×",17,MUTED,28,34);
             x.setOnClickListener(v->closeTab(index));pill.addView(x);
@@ -531,12 +565,16 @@ public class BrowserActivity extends Activity {
     private void toggleDev(){
         devOpen=!devOpen;
         if(devOpen){
-            int screen=(int)(getResources().getDisplayMetrics().heightPixels/getResources().getDisplayMetrics().density);
-            LinearLayout.LayoutParams p=(LinearLayout.LayoutParams)devPanel.getLayoutParams();
-            p.height=dp(Math.max(165,Math.min(365,(int)(screen*0.48))));
-            devPanel.setLayoutParams(p);devPanel.setVisibility(View.VISIBLE);
+            sizeDevPanel();
+            devPanel.setVisibility(View.VISIBLE);
             refreshDev();
         }else devPanel.setVisibility(View.GONE);
+    }
+    private void sizeDevPanel(){
+        int screen=(int)(getResources().getDisplayMetrics().heightPixels/getResources().getDisplayMetrics().density);
+        LinearLayout.LayoutParams p=(LinearLayout.LayoutParams)devPanel.getLayoutParams();
+        p.height=dp(Math.max(180,Math.min(devExpanded?700:365,(int)(screen*(devExpanded?0.77:0.48)))));
+        devPanel.setLayoutParams(p);
     }
     private void append(ArrayList<String> log,String line,boolean network,Tab t){
         log.add(new SimpleDateFormat("HH:mm:ss",Locale.US).format(new Date())+"  "+line);
@@ -551,13 +589,15 @@ public class BrowserActivity extends Activity {
     }
     private void refreshDev(){
         Tab t=active();if(t==null)return;
+        devBody.removeAllViews();
+        if(!devMode.equals("Network"))devBody.addView(devOutput);
         switch(devMode){
             case "Console":
                 devInput.setHint("JavaScript: document.title");
-                devOutput.setText(join(t.console,95));break;
+                devOutput.setText(join(t.console,95)+"\nConsole expressions run in the active page. Chrome DevTools-only helpers may not exist.");break;
             case "Network":
-                devInput.setHint("Filter URL / method");
-                devOutput.setText(join(t.network,95));break;
+                devInput.setHint("Filter: URL / method / status");
+                renderNetwork("");break;
             case "Elements":
                 devInput.setHint("CSS selector: body, #app, .card");
                 inspectElement("html");break;
@@ -578,11 +618,7 @@ public class BrowserActivity extends Activity {
                 append(t.console,"> "+q,false,t);
                 eval("(function(){try{var v=(0,eval)("+JSONObject.quote(q)+");return typeof v==='undefined'?'undefined':typeof v==='object'?JSON.stringify(v,null,2):String(v)}catch(e){return 'Error: '+String(e)}})()",true);
                 break;
-            case "Network":
-                StringBuilder sb=new StringBuilder();
-                for(String line:t.network)if(line.toLowerCase(Locale.ROOT).contains(q.toLowerCase(Locale.ROOT)))sb.append(line).append("\n\n");
-                devOutput.setText(sb.length()==0?"No matching requests":sb.toString());
-                break;
+            case "Network":renderNetwork(q);break;
             case "Elements":inspectElement(q.isEmpty()?"html":q);break;
             case "Sources":readSources();break;
             case "Storage":readStorage();break;
@@ -613,9 +649,209 @@ public class BrowserActivity extends Activity {
         eval(js,false);
     }
     private void readStorage(){
-        String js="(function(){try{var a=['ORIGIN: '+location.origin,'','DOCUMENT COOKIES: '+document.cookie,'','LOCAL STORAGE'];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);a.push(k+' = '+localStorage.getItem(k))}a.push('','SESSION STORAGE');for(var j=0;j<sessionStorage.length;j++){var n=sessionStorage.key(j);a.push(n+' = '+sessionStorage.getItem(n))}return a.join('\\n')}catch(e){return String(e)}})()";
+        String js="(function(){var a=['ORIGIN: '+location.origin,''];['localStorage','sessionStorage'].forEach(function(name){a.push(name.toUpperCase());try{var st=window[name];if(!st){a.push('Unavailable in this page context');return}if(!st.length)a.push('(empty)');for(var i=0;i<Math.min(st.length,100);i++){var k=st.key(i);if(/token|auth|key|secret|session|cookie|pass|credential/i.test(k))a.push(k+' = [redacted]');else a.push(k+' = '+String(st.getItem(k)).slice(0,300))}}catch(e){a.push('Storage unavailable: '+String(e))}a.push('')});return a.join('\\n')})()";
         eval(js,false);
     }
+
+    private String networkScript(){
+        try(InputStream in=getAssets().open("network_hook.js")){
+            ByteArrayOutputStream b=new ByteArrayOutputStream();
+            byte[] buf=new byte[8192];int n;
+            while((n=in.read(buf))!=-1)b.write(buf,0,n);
+            return b.toString("UTF-8");
+        }catch(Exception e){return "";}
+    }
+    private void setupNetworkHook(WebView w,Tab t){
+        try{
+            if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
+               WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
+                Set<String> rules=new HashSet<>();
+                rules.add("https://*");rules.add("http://*");
+                WebViewCompat.addWebMessageListener(w,"CitrusBridge",rules,
+                    (view,message,origin,main,reply)->{
+                        if(!main || message.getType()!=WebMessageCompat.TYPE_STRING)return;
+                        String data=message.getData();
+                        if(data==null || data.length()>36000)return;
+                        runOnUiThread(()->networkMessage(t,data));
+                    });
+                WebViewCompat.addDocumentStartJavaScript(w,networkScript(),rules);
+            } else {
+                append(t.console,"Document-start capture unavailable on installed Android System WebView",false,t);
+            }
+        }catch(Exception e){
+            append(t.console,"Network capture unsupported: "+e.getMessage(),false,t);
+        }
+    }
+    private void recordRequest(Tab t,String method,String url,String headers){
+        if(!tabs.contains(t))return;
+        NetEntry e=new NetEntry();
+        e.id="native-"+(++t.nextRequest);
+        e.method=method;e.url=clean(url);e.requestHeaders=headers;e.resource="Resource";
+        t.traffic.add(e);
+        trimTraffic(t);
+        if(devOpen && devMode.equals("Network") && t==active())renderNetwork(devInput.getText().toString());
+    }
+    private void markHttpError(Tab t,String url,int status,String headers){
+        for(int i=t.traffic.size()-1;i>=0;i--){
+            NetEntry n=t.traffic.get(i);
+            if(n.url.equals(clean(url))&&n.status==-1){n.status=status;n.responseHeaders=headers;break;}
+        }
+        if(devOpen&&devMode.equals("Network")&&t==active())renderNetwork(devInput.getText().toString());
+    }
+    private void networkMessage(Tab t,String payload){
+        if(!tabs.contains(t))return;
+        try{
+            JSONObject v=new JSONObject(payload);
+            if(!"network".equals(v.optString("kind")))return;
+            String id="js-"+v.optString("id","?");
+            NetEntry n=null;
+            for(int i=t.traffic.size()-1;i>=0;i--){
+                if(id.equals(t.traffic.get(i).id)){n=t.traffic.get(i);break;}
+            }
+            if(n==null){n=new NetEntry();n.id=id;t.traffic.add(n);}
+            if(v.has("method"))n.method=clean(v.optString("method")).substring(0,Math.min(16,clean(v.optString("method")).length()));
+            if(v.has("url"))n.url=clean(v.optString("url"));
+            if(v.has("type"))n.resource=clean(v.optString("type"));
+            if(v.has("requestHeaders"))n.requestHeaders=clean(v.optString("requestHeaders"));
+            if(v.has("requestBody"))n.requestBody=clean(v.optString("requestBody"));
+            if(v.has("responseHeaders"))n.responseHeaders=clean(v.optString("responseHeaders"));
+            if(v.has("responseBody"))n.responseBody=clean(v.optString("responseBody"));
+            if(v.has("status"))n.status=v.optInt("status",-1);
+            if(v.has("elapsed"))n.elapsed=v.optInt("elapsed",-1);
+            if(v.has("error"))n.error=clean(v.optString("error"));
+            trimTraffic(t);
+            if(devOpen&&devMode.equals("Network")&&t==active())renderNetwork(devInput.getText().toString());
+        }catch(Exception ignored){}
+    }
+    private void trimTraffic(Tab t){
+        while(t.traffic.size()>250)t.traffic.remove(0);
+    }
+    private static String clean(String val){
+        if(val==null)return "";
+        String s=val.substring(0,Math.min(val.length(),12500));
+        s=s.replaceAll("(?i)(authorization|proxy-authorization|cookie|set-cookie|password|passwd|access_token|refresh_token|id_token|session|client_secret|api_key|credential)(\\\\?\\\"?\\s*[:=]\\s*\\\\?\\\"?)[^\\s&;,}\\\"\\\\]+","$1$2[redacted]");
+        s=s.replaceAll("(?i)((?:token|auth|secret|password|api_key|session)=)[^&\\s]+","$1[redacted]");
+        return s;
+    }
+    private String safeHeaderMap(Map<String,String> headers){
+        if(headers==null||headers.isEmpty())return "(unavailable)";
+        StringBuilder b=new StringBuilder();
+        for(Map.Entry<String,String> h:headers.entrySet()){
+            String key=h.getKey();
+            if(key==null)continue;
+            if(key.matches("(?i).*(authorization|cookie|token|secret|credential|password|api.key).*"))
+                b.append(key).append(": [redacted]\\n");
+            else b.append(key).append(": ").append(clean(h.getValue())).append("\\n");
+        }
+        return b.toString();
+    }
+    private String netLabel(NetEntry r){
+        try{
+            Uri u=Uri.parse(r.url);
+            String path=u.getPath();
+            if(path==null||path.isEmpty()||path.equals("/"))path=u.getHost();
+            else if(path.length()>52)path="…"+path.substring(path.length()-50);
+            return path==null?r.url:path;
+        }catch(Exception e){return r.url;}
+    }
+    private void renderNetwork(String q){
+        if(devBody==null||!devMode.equals("Network"))return;
+        Tab tab=active();if(tab==null)return;
+        devBody.removeAllViews();
+        LinearLayout toolbar=horizontal();toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(dp(9),dp(5),dp(9),dp(9));
+        TextView count=text("NETWORK  •  "+tab.traffic.size()+" events",12,ACCENT);
+        count.setTypeface(null,1);
+        toolbar.addView(count,new LinearLayout.LayoutParams(0,dp(34),1));
+        TextView clear=control("CLEAR",11,MUTED,62,34);
+        clear.setOnClickListener(v->{tab.traffic.clear();renderNetwork(devInput.getText().toString());});
+        toolbar.addView(clear);
+        devBody.addView(toolbar);
+        TextView capture=control(capturePayload?"● RESPONSE CAPTURE ON":"○ CAPTURE TEXT RESPONSES",11,capturePayload?BG:TEXT,capturePayload?220:245,39);
+        capture.setBackground(shape(capturePayload?ACCENT:RAISED,12));
+        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,dp(39));
+        cp.setMargins(dp(7),0,dp(7),dp(7));
+        capture.setOnClickListener(v->{
+            capturePayload=!capturePayload;
+            Tab activeTab=active();
+            if(activeTab!=null)activeTab.web.evaluateJavascript("window.__citrusCapture="+capturePayload+";void 0;",null);
+            renderNetwork(devInput.getText().toString());
+            toast(capturePayload?"Text response capture enabled for this tab":"Response capture disabled");
+        });
+        devBody.addView(capture,cp);
+        TextView hint=text(capturePayload
+            ?"Tap a request for Headers, Payload, Response and Timing. Sensitive fields are redacted."
+            :"Tap a request for details. Enable text capture, then reload the page for AJAX response previews. Other WebView resources have headers/URL only.",11,MUTED);
+        hint.setPadding(dp(12),dp(1),dp(12),dp(12));
+        devBody.addView(hint);
+        String query=q==null?"":q.toLowerCase(Locale.ROOT);
+        int shown=0;
+        for(int i=tab.traffic.size()-1;i>=0&&shown<90;i--){
+            NetEntry e=tab.traffic.get(i);
+            if(!query.isEmpty() && !(e.url+" "+e.method+" "+e.status+" "+e.resource).toLowerCase(Locale.ROOT).contains(query))continue;
+            shown++;
+            LinearLayout item=new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setPadding(dp(12),dp(11),dp(10),dp(10));
+            item.setBackground(shape(RAISED,12));
+            LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(-1,-2);
+            ip.setMargins(dp(7),0,dp(7),dp(7));
+            String status=e.status<0?"—":String.valueOf(e.status);
+            TextView line=text(e.method+"    "+status+"    "+netLabel(e),12,TEXT);
+            line.setSingleLine(true);line.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            line.setTypeface(null,1);
+            TextView meta=text(e.resource+"  •  "+(e.elapsed<0?"—":e.elapsed+" ms")+"  •  "+(e.requestBody.isEmpty()?"no body": "payload"),11,MUTED);
+            meta.setPadding(0,dp(4),0,0);
+            item.addView(line);item.addView(meta);
+            item.setOnClickListener(v->showNetworkDetails(e));
+            devBody.addView(item,ip);
+        }
+        if(shown==0){
+            TextView empty=text("No matching requests yet.\nOpen or reload a website to capture activity.",13,MUTED);
+            empty.setPadding(dp(13),dp(20),dp(13),dp(20));devBody.addView(empty);
+        }
+    }
+    private void showNetworkDetails(NetEntry e){
+        String[] modes={"Headers","Payload","Response","Timing"};
+        TextView detail=text("",12,TEXT);
+        detail.setTypeface(android.graphics.Typeface.MONOSPACE);
+        detail.setPadding(dp(16),dp(12),dp(16),dp(12));
+        detail.setTextIsSelectable(true);
+        ScrollView scroll=new ScrollView(this);
+        scroll.addView(detail);
+        LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout choices=horizontal();
+        for(String mode:modes){
+            TextView pick=text(mode,11,ACCENT);
+            pick.setGravity(Gravity.CENTER);
+            pick.setPadding(dp(7),dp(10),dp(7),dp(10));
+            pick.setOnClickListener(v->detail.setText(networkDetailsText(e,mode)));
+            choices.addView(pick,new LinearLayout.LayoutParams(0,dp(40),1));
+        }
+        shell.addView(choices);
+        shell.addView(scroll,new LinearLayout.LayoutParams(-1,dp(355)));
+        detail.setText(networkDetailsText(e,"Headers"));
+        new AlertDialog.Builder(this).setTitle(e.method+"  "+netLabel(e))
+            .setView(shell).setPositiveButton("Close",null).show();
+    }
+    private String networkDetailsText(NetEntry e,String mode){
+        switch(mode){
+            case "Headers":
+                return "General\\nURL: "+e.url+"\\nMethod: "+e.method+"\\nStatus: "+(e.status<0?"not exposed by WebView":e.status)
+                    +"\\nSource: "+e.resource+"\\n\\nREQUEST HEADERS\\n"+(e.requestHeaders.isEmpty()?"Not available":e.requestHeaders)
+                    +"\\n\\nRESPONSE HEADERS\\n"+(e.responseHeaders.isEmpty()?"Not available for this resource":e.responseHeaders);
+            case "Payload":
+                return e.requestBody.isEmpty()?"Request payload not available. Static resources and many native WebView requests do not expose POST bodies.":"REQUEST PAYLOAD\\n\\n"+e.requestBody;
+            case "Response":
+                return e.responseBody.isEmpty()?"Response preview not captured. Enable text capture and reload; only eligible fetch/XHR text responses can be inspected.":"RESPONSE PREVIEW\\n\\n"+e.responseBody;
+            default:
+                return "Start: "+new SimpleDateFormat("HH:mm:ss.SSS",Locale.US).format(new Date(e.started))
+                    +"\\nElapsed: "+(e.elapsed<0?"Not exposed by WebView":e.elapsed+" ms")
+                    +"\\nStatus: "+(e.status<0?"Unknown":e.status)
+                    +"\\n\\nTiming for fetch/XHR comes from page-side measurement; it is not the full browser timing waterfall.";
+        }
+    }
+
     private void injectEruda(){
         Tab t=active();if(t==null)return;
         String js="(function(){if(window.eruda){eruda.show();return}var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/eruda/eruda.min.js';s.onload=function(){eruda.init();eruda.show()};s.onerror=function(){console.error('Eruda could not load; use native DevTools below')};(document.head||document.documentElement).appendChild(s)})()";

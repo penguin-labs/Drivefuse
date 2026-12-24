@@ -31,3 +31,15 @@ The optional embedded inspector is Eruda: https://github.com/liriliri/eruda. Loa
 
 ## Direct APK download
 When the GitHub Actions release-publishing step succeeds, download `Citrus-Dev-Browser-v0.1.0-debug.apk` from the `citrus-dev-v0.1.0` GitHub Release. Alternatively, download and unzip the workflow's APK artifact.
+
+
+## v0.2 improvements
+- Revamped dark tab navigation and expandable developer panel.
+- Network rows are selectable for **Headers / Payload / Response / Timing** detail sections.
+- Native WebView requests include method, URL, available request headers and HTTP-error statuses; successful native response bodies/status are not exposed through this API.
+- AndroidX WebKit document-start JavaScript instruments main-frame **fetch and XMLHttpRequest** calls with request metadata, response status, response headers and approximate timing. Enable **CAPTURE TEXT RESPONSES** in Network to preview returned text/JSON. Reload afterward to capture fresh requests.
+- **Sensitive values are redacted**, body previews are truncated, binary requests are not stored, and captured traffic stays on-device in memory.
+- Storage viewer checks individual storage areas and displays "unavailable" instead of failing all storage inspection if the website blocks storage.
+- The console runs page JavaScript but is **not Chrome desktop DevTools**; Chrome-only helpers like copy() are not available.
+
+Full HTTP status, decoded bodies, initiator stacks and low-level timing for every request are not available from Android's WebViewClient API. This version does not use a traffic-intercepting proxy or TLS bypass.

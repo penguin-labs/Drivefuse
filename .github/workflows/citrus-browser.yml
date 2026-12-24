@@ -22,7 +22,7 @@ jobs:
       - run: gradle -p browser assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: Citrus-Dev-Browser-APK
+          name: Citrus-Dev-Browser-0.2-APK
           path: browser/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
@@ -32,5 +32,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           apk="$(find browser/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
-          gh release view citrus-dev-v0.1.0 >/dev/null 2>&1 || gh release create citrus-dev-v0.1.0 --target "$GITHUB_SHA" --title "Citrus Dev Browser v0.1.0 (debug)" --notes "Experimental Android WebView browser with native developer console. Debug APK for testing, not a Play Store release."
-          gh release upload citrus-dev-v0.1.0 "$apk#Citrus-Dev-Browser-v0.1.0-debug.apk" --clobber
+          gh release view citrus-dev-v0.2.0 >/dev/null 2>&1 || gh release create citrus-dev-v0.2.0 --target "$GITHUB_SHA" --title "Citrus Dev Browser v0.2.0 (debug)" --notes "Experimental Android WebView browser with native developer console. Debug APK for testing, not a Play Store release."
+          gh release upload citrus-dev-v0.2.0 "$apk#Citrus-Dev-Browser-v0.2.0-debug.apk" --clobber
