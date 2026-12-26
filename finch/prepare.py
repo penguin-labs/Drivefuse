@@ -61,3 +61,6 @@ edit(display,'flags[0] = true;', '''flags[0] = true;
                     Finch.event(XServerDisplayActivity.this,false,"First Wine window visible");''')
 for path in [activity, display, installer, java/'core/AppUtils.java']:
     path.write_text('// Modified for Finch on 2026-12-26. See finch/prepare.py.\n' + path.read_text())
+
+edit(manifest, '@mipmap/ic_launcher','@drawable/finch_icon')
+shutil.copy('finch/finch_icon.xml', main/'res/drawable/finch_icon.xml')

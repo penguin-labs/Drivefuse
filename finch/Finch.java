@@ -9,7 +9,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.SystemClock;
+
 import android.view.*;
 import android.widget.*;
 import com.winlator.container.*;
@@ -89,7 +89,7 @@ public final class Finch {
     static void gap(LinearLayout p,int height){p.addView(new View(p.getContext()),1,dp(p.getContext(),height));}
     static Button button(LinearLayout p,String text,int bg,int fg){
         Context c=p.getContext();
-        Button b=new Button(c); b.setText(text);b.setAllCaps(false);b.setTextSize(15);
+        Button b=new Button(c); b.setText(text);b.setAllCaps(false);b.setTextSize(15);b.setPadding(dp(c,4),0,dp(c,4),0);
         b.setTextColor(fg);b.setBackground(shape(c,bg,12));
         b.setStateListAnimator(null);
         LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-1,dp(c,50));

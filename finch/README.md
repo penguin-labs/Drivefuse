@@ -20,9 +20,9 @@ The repository's other apps are unchanged. On this branch the Android workflow b
 ```sh
 git clone https://github.com/brunodev85/winlator-app runtime
 git -C runtime checkout 94a5a4ee02a775705d421fa45f05110baf4bcf0d
-(cd runtime/app/src/main/assets && python3 ../../../../../finch/paths.py)
+python3 finch/paths.py
 python3 finch/prepare.py
 gradle -p runtime :app:assembleDebug
 ```
 
-Use a fresh checkout for each build. See [the workflow](../.github/workflows/android.yml) for the complete test, build and signing checks. Source modifications in this directory are under LGPL-2.1. [Winlator source, third-party credits and licensing](https://github.com/brunodev85/winlator-app/tree/94a5a4ee02a775705d421fa45f05110baf4bcf0d). All upstream components retain their respective licenses. No affiliation with Discord, Winlator or Kiwi Browser.
+The emulator smoke test checks setup, the diagnostics tabs and the availability of the download action. It also attempts a download without running the Windows installer. Network availability is reported separately. Use a fresh checkout for each build. See [the workflow](../.github/workflows/android.yml) for the complete test, build and signing checks. Source modifications in this directory are under LGPL-2.1. [Winlator source, third-party credits and licensing](https://github.com/brunodev85/winlator-app/tree/94a5a4ee02a775705d421fa45f05110baf4bcf0d). All upstream components retain their respective licenses. No affiliation with Discord, Winlator or Kiwi Browser.

@@ -37,8 +37,9 @@ jobs:
           tar --zstd -tf rootfs.tzst > "$RUNNER_TEMP/fs"
           grep -E 'opt/wine/bin/wine(64)?$' "$RUNNER_TEMP/fs"
           ls -lh box64
-          python3 "$GITHUB_WORKSPACE/finch/paths.py"
+
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;24.0.8215888' 'cmake;3.22.1' 'platforms;android-35' 'build-tools;35.0.0'
+      - run: python3 finch/paths.py
       - run: python3 finch/prepare.py
       - run: gradle -p runtime :app:assembleDebug --console=plain --max-workers=3 -Dorg.gradle.jvmargs=-Xmx4g
       - name: Verify APK
@@ -55,3 +56,40 @@ jobs:
             Finch-arm64.apk
             SHA256SUMS
           if-no-files-found: error
+  emulator:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Finch-arm64
+      - name: Allow hosted runner to use KVM
+        run: sudo chgrp "$(id -gn)" /dev/kvm && sudo chmod g+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 31
+          arch: x86_64
+          target: google_apis
+          disk-size: 6144M
+          profile: pixel_5
+          script: python3 finch/smoke.py
+  prerelease:
+    needs: emulator
+    if: github.ref == 'refs/heads/canary-android' && github.event_name == 'push'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Finch-arm64
+      - name: Publish experimental APK and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          gh release create "finch-test-$GITHUB_RUN_NUMBER" Finch-arm64.apk SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Finch • ARM64 test $GITHUB_RUN_NUMBER" --notes "Unofficial Android debug APK built from Winlator 11.3 (LGPL-2.1). Source and build steps in finch/README.md on this tag. The app downloads the official Windows Canary installer on request. No Discord binaries bundled. Android setup smoke-tested only. Actual Canary compatibility unverified. Runtime diagnostics only, no Electron DevTools."
