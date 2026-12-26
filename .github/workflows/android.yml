@@ -1,12 +1,24 @@
-name: Android
-on: [push, workflow_dispatch]
+name: Finch Android
+on:
+  push:
+    branches: [canary-android]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: brunodev85/winlator-app
+          ref: 94a5a4ee02a775705d421fa45f05110baf4bcf0d
+          path: runtime
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -14,8 +26,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - run: gradle assembleDebug signingReport
+      - name: Check bundled runtime and install build tools
+        run: |
+          sudo apt-get -qq install -y zstd
+          cd runtime/app/src/main/assets
+          tar --zstd -tf rootfs.tzst > "$RUNNER_TEMP/fs"
+          grep -E 'opt/wine/bin/wine(64)?$' "$RUNNER_TEMP/fs"
+          ls -lh box64
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;24.0.8215888' 'cmake;3.22.1' 'platforms;android-35' 'build-tools;35.0.0'
+      - run: python3 finch/prepare.py
+      - run: gradle -p runtime :app:assembleDebug --console=plain --max-workers=3 -Dorg.gradle.jvmargs=-Xmx4g
+      - name: Verify APK
+        run: |
+          cp runtime/app/build/outputs/apk/debug/*.apk Finch-arm64.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Finch-arm64.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging Finch-arm64.apk | head -40
+          unzip -tq Finch-arm64.apk
+          sha256sum Finch-arm64.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: Drivefuse
-          path: build/outputs/apk/debug/*.apk
+          name: Finch-arm64
+          path: |
+            Finch-arm64.apk
+            SHA256SUMS
+          if-no-files-found: error
