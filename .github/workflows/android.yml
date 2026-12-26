@@ -1,7 +1,7 @@
-name: Finch Android
+name: Deskport Android
 on:
   push:
-    branches: [canary-android]
+    branches: [deskport-android]
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,8 +28,8 @@ jobs:
           gradle-version: '8.10.2'
       - name: Test installer handling
         run: |
-          javac --release 8 -d "$RUNNER_TEMP/classes" finch/CanaryFiles.java finch/CanaryTest.java
-          java -cp "$RUNNER_TEMP/classes" com.winlator.CanaryTest
+          javac --release 8 -d "$RUNNER_TEMP/classes" deskport/WindowsFiles.java deskport/WindowsTest.java
+          java -cp "$RUNNER_TEMP/classes" com.winlator.WindowsTest
       - name: Check bundled runtime and install build tools
         run: |
           sudo apt-get -qq install -y zstd
@@ -39,25 +39,25 @@ jobs:
           ls -lh box64
 
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;24.0.8215888' 'cmake;3.22.1' 'platforms;android-35' 'build-tools;35.0.0'
-      - run: python3 finch/paths.py
+      - run: python3 deskport/paths.py
       - name: Bundle verified Wine Mono for Wine 10.10
         run: |
-          curl -fLsS --retry 3 -o runtime/app/src/main/assets/FinchMono.msi https://github.com/wine-mono/wine-mono/releases/download/wine-mono-10.1.0/wine-mono-10.1.0-x86.msi
-          echo 'c88c2431890bc32cacec8d7ea70e53a5ae4b95c8c55ca6e75ef8db0e4ccf1070  runtime/app/src/main/assets/FinchMono.msi' | sha256sum -c -
-      - run: python3 finch/prepare.py
+          curl -fLsS --retry 3 -o runtime/app/src/main/assets/DeskportMono.msi https://github.com/wine-mono/wine-mono/releases/download/wine-mono-10.1.0/wine-mono-10.1.0-x86.msi
+          echo 'c88c2431890bc32cacec8d7ea70e53a5ae4b95c8c55ca6e75ef8db0e4ccf1070  runtime/app/src/main/assets/DeskportMono.msi' | sha256sum -c -
+      - run: python3 deskport/prepare.py
       - run: gradle -p runtime :app:assembleDebug --console=plain --max-workers=3 -Dorg.gradle.jvmargs=-Xmx4g
       - name: Verify APK
         run: |
-          cp runtime/app/build/outputs/apk/debug/*.apk Finch-arm64.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Finch-arm64.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging Finch-arm64.apk | sed -n '1,40p'
-          unzip -tq Finch-arm64.apk
-          sha256sum Finch-arm64.apk | tee SHA256SUMS
+          cp runtime/app/build/outputs/apk/debug/*.apk Deskport-arm64.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Deskport-arm64.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging Deskport-arm64.apk | sed -n '1,40p'
+          unzip -tq Deskport-arm64.apk
+          sha256sum Deskport-arm64.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: Finch-arm64
+          name: Deskport-arm64
           path: |
-            Finch-arm64.apk
+            Deskport-arm64.apk
             SHA256SUMS
           if-no-files-found: error
   emulator:
@@ -70,7 +70,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: Finch-arm64
+          name: Deskport-arm64
       - name: Allow hosted runner to use KVM
         run: sudo chgrp "$(id -gn)" /dev/kvm && sudo chmod g+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
@@ -80,20 +80,20 @@ jobs:
           target: google_apis
           disk-size: 6144M
           profile: pixel_5
-          script: python3 finch/smoke.py
+          script: python3 deskport/smoke.py
   prerelease:
     needs: emulator
-    if: github.ref == 'refs/heads/canary-android' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/deskport-android' && github.event_name == 'push'
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Finch-arm64
+          name: Deskport-arm64
       - name: Publish experimental APK and checksum
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c SHA256SUMS
-          gh release create "finch-test-$GITHUB_RUN_NUMBER" Finch-arm64.apk SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Finch • ARM64 test $GITHUB_RUN_NUMBER" --notes "Unofficial Android debug APK built from Winlator 11.3 (LGPL-2.1). Source and build steps in finch/README.md on this tag. The app downloads the official Windows Canary installer on request. No Discord binaries bundled. Android setup smoke-tested only. Actual Canary compatibility unverified. Includes Wine Mono 10.1.0 (source https://github.com/wine-mono/wine-mono/releases/tag/wine-mono-10.1.0), keyboard shortcuts and installer save/restore."
+          gh release create "deskport-test-$GITHUB_RUN_NUMBER" Deskport-arm64.apk SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Deskport • ARM64 test $GITHUB_RUN_NUMBER" --notes "Unofficial Android debug APK built from Winlator 11.3 (LGPL-2.1). Source and build steps in deskport/README.md on this tag. Local Wine desktop for compatible Windows programs. Includes Wine Mono 10.1.0 (source https://github.com/wine-mono/wine-mono/releases/tag/wine-mono-10.1.0). Browser uses Android Custom Tabs. Windows Chrome and Discord are not bundled or guaranteed to work."
