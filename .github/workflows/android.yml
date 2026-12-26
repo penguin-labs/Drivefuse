@@ -2,31 +2,101 @@ name: Finch Android
 on:
   push:
     branches: [canary-android]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  layout:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: brunodev85/winlator-app
+          ref: 94a5a4ee02a775705d421fa45f05110baf4bcf0d
+          path: runtime
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Test installer handling
+        run: |
+          javac --release 8 -d "$RUNNER_TEMP/classes" finch/CanaryFiles.java finch/CanaryTest.java finch/DirectInstall.java finch/DirectTest.java
+          java -cp "$RUNNER_TEMP/classes" com.winlator.CanaryTest
+          curl -fsSL --retry 3 'https://discord.com/api/downloads/distributions/app/installers/latest?platform=win&channel=canary&arch=x64' -o "$RUNNER_TEMP/Canary.exe"
+          java -cp "$RUNNER_TEMP/classes" com.winlator.DirectTest "$RUNNER_TEMP/Canary.exe"
+      - name: Check bundled runtime and install build tools
+        run: |
+          sudo apt-get -qq install -y zstd
+          cd runtime/app/src/main/assets
+          tar --zstd -tf rootfs.tzst > "$RUNNER_TEMP/fs"
+          grep -E 'opt/wine/bin/wine(64)?$' "$RUNNER_TEMP/fs"
+          ls -lh box64
+
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;24.0.8215888' 'cmake;3.22.1' 'platforms;android-35' 'build-tools;35.0.0'
+      - run: python3 finch/paths.py
+      - name: Bundle verified Wine Mono for Wine 10.10
+        run: |
+          curl -fLsS --retry 3 -o runtime/app/src/main/assets/FinchMono.msi https://github.com/wine-mono/wine-mono/releases/download/wine-mono-10.1.0/wine-mono-10.1.0-x86.msi
+          echo 'c88c2431890bc32cacec8d7ea70e53a5ae4b95c8c55ca6e75ef8db0e4ccf1070  runtime/app/src/main/assets/FinchMono.msi' | sha256sum -c -
+      - run: python3 finch/prepare.py
+      - run: gradle -p runtime :app:assembleDebug --console=plain --max-workers=3 -Dorg.gradle.jvmargs=-Xmx4g
+      - name: Verify APK
+        run: |
+          cp runtime/app/build/outputs/apk/debug/*.apk Finch-arm64.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Finch-arm64.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging Finch-arm64.apk | sed -n '1,40p'
+          unzip -tq Finch-arm64.apk
+          sha256sum Finch-arm64.apk | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Finch-arm64
+          path: |
+            Finch-arm64.apk
+            SHA256SUMS
+          if-no-files-found: error
+  emulator:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Finch-arm64
+      - name: Allow hosted runner to use KVM
+        run: sudo chgrp "$(id -gn)" /dev/kvm && sudo chmod g+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 31
+          arch: x86_64
+          target: google_apis
+          disk-size: 6144M
+          profile: pixel_5
+          disable-animations: false
+          script: python3 finch/smoke.py
+  prerelease:
+    needs: emulator
+    if: github.ref == 'refs/heads/canary-android' && github.event_name == 'push'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
-      - name: Verify official Canary package layout for installer compatibility
+      - uses: actions/download-artifact@v4
+        with:
+          name: Finch-arm64
+      - name: Publish experimental APK and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl --fail --silent --show-error -L --retry 2 'https://discord.com/api/downloads/distributions/app/installers/latest?platform=win&channel=canary&arch=x64' -o "$RUNNER_TEMP/setup.exe"
-          cd "$RUNNER_TEMP"
-          python3 - <<'PY'
-          import zipfile,io
-          data=open("setup.exe","rb").read()
-          print(len(data),data.find(b'PK\x03\x04'),data.rfind(b'PK\x05\x06'))
-          for i in range(min(data.count(b'PK\x05\x06'),5)):
-              idx=data.rfind(b'PK\x05\x06')
-              try:
-                  z=zipfile.ZipFile(io.BytesIO(data[:idx+22]))
-                  print(z.namelist()[:15],z.start_dir)
-                  for name in z.namelist():
-                      if name.endswith('.nupkg'):
-                          n=zipfile.ZipFile(io.BytesIO(z.read(name)))
-                          print(len(n.namelist()),n.namelist()[:35],sum(f.file_size for f in n.infolist()))
-                  break
-              except Exception as e:print(e)
-              data=data[:idx]
-          PY
-          7z l setup.exe | head -80 || true
+          sha256sum -c SHA256SUMS
+          gh release create "finch-test-$GITHUB_RUN_NUMBER" Finch-arm64.apk SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Finch • ARM64 test $GITHUB_RUN_NUMBER" --notes "Unofficial Android debug APK built from Winlator 11.3 (LGPL-2.1). Source and build steps in finch/README.md on this tag. The app downloads the official Windows Canary installer on request. No Discord binaries bundled. Direct extraction tested without .NET setup. Actual Canary compatibility unverified. Includes Wine Mono 10.1.0 (source https://github.com/wine-mono/wine-mono/releases/tag/wine-mono-10.1.0), keyboard shortcuts and installer save/restore."

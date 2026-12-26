@@ -8,6 +8,8 @@ def adb(*args):
     return sp.check_output(["adb",*args],timeout=100).decode().strip()
 
 def wait_for(label,tap=True,limit=110):
+    retry={"Create desktop":"Prepare runtime","Download from Discord":"Create desktop","Direct install":"Download from Discord","Launch Discord Canary":"Direct install"}.get(label)
+    last=time.monotonic()
     stop=time.monotonic()+limit
     seen=[]
     while time.monotonic()<stop:
@@ -18,6 +20,14 @@ def wait_for(label,tap=True,limit=110):
         except (ElementTree.ParseError,sp.CalledProcessError):
             continue
         seen=[item.get("text","") for item in root.iter("node") if item.get("text")]
+        if retry in seen and label not in seen and time.monotonic()-last>8:
+            for x in root.iter("node"):
+                if x.get("text")==retry:
+                    l,t,r,b=map(int,re.findall(r"\d+",x.get("bounds")))
+                    adb("shell","input","tap",str((l+r)//2),str((t+b)//2))
+                    last=time.monotonic()
+                    break
+            continue
         for item in root.iter("node"):
             if item.get("text","").casefold()!=label.casefold():continue
             print("Observed",label,flush=True)
@@ -30,27 +40,21 @@ def wait_for(label,tap=True,limit=110):
 
 print(adb("shell","getprop","ro.product.cpu.abilist"))
 adb("shell","wm","density","320")
+time.sleep(6)
+adb("shell","wm","dismiss-keyguard")
 print(adb("install","-t","Finch-arm64.apk"))
 try:
     print(adb("shell","am","start","-W","-n","com.finchbox/com.winlator.MainActivity"))
+    time.sleep(4)
     wait_for("Prepare runtime")
     wait_for("Create desktop")
     wait_for("Download from Discord",False)
     wait_for("Use saved installer",False)
-    wait_for("Install / repair .NET (Wine Mono)")
-    wait_for("Cancel")
-    wait_for("Runtime tools")
-    wait_for("Performance")
-    wait_for("Close")
-    wait_for("Open Wine desktop",False)
-    # Verify retrieval when Discord's CDN is reachable. Never run the installer on CI.
     wait_for("Download from Discord")
-    try:
-        wait_for("Run DiscordCanarySetup.exe",False,limit=75)
-        wait_for("Save installer to Downloads",False)
-    except RuntimeError:
-        if not adb("shell","pidof","com.finchbox"):
-            raise
-        print("::warning::Installer retrieval was not confirmed on the emulator.")
+    wait_for("Direct install",limit=120)
+    wait_for("Launch Discord Canary",False,limit=100)
+    adb("shell","am","force-stop","com.finchbox")
+    adb("shell","am","start","-W","-n","com.finchbox/com.winlator.MainActivity")
+    wait_for("Launch Discord Canary",False,limit=30)
 finally:
-    print(adb("logcat","-d","-b","crash")[-3000:])
+    print(adb("logcat","-d","-b","crash")[-1500:])

@@ -62,7 +62,7 @@ public final class Finch {
         primary=button(card,"",GOLD,BG);
         secondary=button(card,"",0xff2c3746,INK);
         cache=button(page,"",CARD,BLUE);
-        repair=button(page,"Install / repair .NET (Wine Mono)",CARD,BLUE);
+        repair=button(page,"Optional Wine Mono",CARD,BLUE);
         gap(page,8);
         detail=label(a,"",14,MUTED);
         page.addView(detail);
@@ -112,7 +112,7 @@ public final class Finch {
     }
     void refresh(){
         if(a.isFinishing()||a.isDestroyed())return;
-        busy=false;status.setTextColor(MUTED);
+        busy=false;status.setTextColor(MUTED);cache.setVisibility(View.GONE);repair.setVisibility(View.GONE);
         secondary.setVisibility(View.GONE);bar.setVisibility(View.GONE);
         RootFS fs=RootFS.find(a);
         boolean ready=fs.isValid() && fs.getVersion()>=RootFSInstaller.LATEST_VERSION;
@@ -150,7 +150,7 @@ public final class Finch {
         File setup=new File(box.getRootDir(),".wine/drive_c/DiscordCanarySetup.exe");
         action(repair,"Install / repair .NET (Wine Mono)",()->new AlertDialog.Builder(a)
             .setTitle("Install Wine Mono 10.1?")
-            .setMessage("Let the installer finish. Use Back and Exit to return to Finch, then try Canary setup again.")
+            .setMessage("Wine Mono does not guarantee Microsoft .NET compatibility. Direct install does not require it.")
             .setPositiveButton("Install",(d,w)->mono()).setNegativeButton("Cancel",null).show());
         if(CanaryFiles.windowsProgram(setup)){
             action(cache,"Save installer to Downloads",()->a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -166,9 +166,10 @@ public final class Finch {
             action(primary,"Launch Discord Canary",()->launch(exe));
             action(secondary,"Open Wine desktop",()->launch(null));
         }else if(CanaryFiles.windowsProgram(setup)){
-            title.setText("4   Run Windows setup");
-            status.setText("Finish the installer in Wine. If the desktop closes, reopen Finch to check for the installed client.");
-            action(primary,"Run DiscordCanarySetup.exe",()->launch(setup));
+            title.setText("4   Install Canary");
+            status.setText("Extract the Windows client directly. No .NET setup or restart required for extraction.");
+            action(primary,"Direct install",()->direct(setup));
+            action(repair,"Legacy Windows setup",()->launch(setup));
             action(secondary,"Open Wine desktop",()->launch(null));
         }else{
             title.setText("3   Get the installer");
@@ -176,7 +177,7 @@ public final class Finch {
             action(primary,"Download from Discord",()->download(setup));
             action(secondary,"Open Wine desktop",()->launch(null));
         }
-        detail.setText("Use Back in the desktop for tools and Exit. If setup stalls, try opening the Wine desktop and running the installer from C:.");
+        detail.setText("Use Back in the desktop for tools and Exit.");
         detail.setOnClickListener(null);
         if(CanaryFiles.windowsProgram(setup)){
             detail.setText("Save a copy before uninstalling. Tap here to download a fresh installer.");
@@ -187,6 +188,19 @@ public final class Finch {
                     .setNegativeButton("Cancel",null).setPositiveButton("Download",(d,w)->download(setup)).show();
             });
         }
+    }
+    void direct(File setup){
+        waiting("Unpacking Windows client");
+        new Thread(()->{
+            try{
+                DirectInstall.install(setup,box.getUserDir());
+                event(a,false,"Client files extracted");
+                a.runOnUiThread(this::refresh);
+            }catch(Exception e){
+                String msg=e.getClass()==IOException.class?e.getMessage():"Check storage and re-download from Discord.";
+                a.runOnUiThread(()->error("Extraction failed. "+msg));
+            }
+        },"Direct install").start();
     }
     void launch(File exe){
         if(exe!=null && !CanaryFiles.windowsProgram(exe)){error("The selected Windows program is missing or invalid.");return;}

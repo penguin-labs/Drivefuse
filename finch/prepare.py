@@ -25,7 +25,7 @@ for p in java.rglob('*.java'):
 for perm in ['READ_EXTERNAL_STORAGE','WRITE_EXTERNAL_STORAGE']:
     edit(manifest, f'<uses-permission android:name="android.permission.{perm}"/>','')
 edit(manifest, 'android:allowBackup="false"', 'android:allowBackup="false" android:usesCleartextTraffic="false"')
-for name in ('Finch.java','CanaryFiles.java'):
+for name in ('Finch.java','CanaryFiles.java','DirectInstall.java'):
     shutil.copy(Path('finch')/name, java/name)
 activity = java/'MainActivity.java'
 edit(activity, 'private Fragment currentFragment;', '''private Fragment currentFragment;
