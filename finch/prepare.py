@@ -21,3 +21,43 @@ for p in java.rglob('*.java'):
     updated = s.replace('/data/data/com.winlator/', '/data/data/com.finchbox/').replace('"com.winlator.FileProvider"', '"com.finchbox.FileProvider"')
     if updated != s:
         p.write_text(updated)
+
+for perm in ['READ_EXTERNAL_STORAGE','WRITE_EXTERNAL_STORAGE']:
+    edit(manifest, f'<uses-permission android:name="android.permission.{perm}"/>','')
+edit(manifest, 'android:allowBackup="false"', 'android:allowBackup="false" android:usesCleartextTraffic="false"')
+for name in ('Finch.java','CanaryFiles.java'):
+    shutil.copy(Path('finch')/name, java/name)
+activity = java/'MainActivity.java'
+edit(activity, 'private Fragment currentFragment;', '''private Fragment currentFragment;
+    public Finch finch;
+    public void runtimeReady(boolean ok) {
+        if (finch==null || isFinishing() || isDestroyed()) return;
+        if(ok) finch.refresh();
+        else finch.error("Runtime setup failed. Check free storage and retry.");
+    }''')
+edit(activity,'setContentView(R.layout.main_activity);','''if (!getIntent().getBooleanExtra("edit_input_controls", false)) {
+            finch = new Finch(this);
+            return;
+        }
+        setContentView(R.layout.main_activity);''')
+edit(activity,'public void onBackPressed() {','''public void onBackPressed() {
+        if(finch!=null) {
+            if(!finch.busy) finish();
+            return;
+        }''')
+installer = java/'xenvironment/RootFSInstaller.java'
+edit(installer,'dialog.closeOnUiThread();','''dialog.closeOnUiThread();
+            activity.runOnUiThread(() -> activity.runtimeReady(success));''')
+display = java/'XServerDisplayActivity.java'
+edit(display,'menu.findItem(R.id.menu_item_logs).setVisible(enableLogs);',
+     'menu.findItem(R.id.menu_item_logs).setVisible(true).setTitle("Runtime tools");')
+edit(display,'debugDialog.show();','Finch.tools(this);')
+edit(display,'guestProgramLauncherComponent.setTerminationCallback((status) -> exit());','''guestProgramLauncherComponent.setTerminationCallback((status) -> {
+            Finch.event(this, false, "Wine exited with status " + status);
+            getSharedPreferences(Finch.PREF,0).edit().putInt("lastExit",status).commit();
+            exit();
+        });''')
+edit(display,'flags[0] = true;', '''flags[0] = true;
+                    Finch.event(XServerDisplayActivity.this,false,"First Wine window visible");''')
+for path in [activity, display, installer, java/'core/AppUtils.java']:
+    path.write_text('// Modified for Finch on 2026-12-26. See finch/prepare.py.\n' + path.read_text())

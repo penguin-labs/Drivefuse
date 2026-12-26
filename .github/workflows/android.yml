@@ -26,6 +26,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+      - name: Test installer handling
+        run: |
+          javac --release 8 -d "$RUNNER_TEMP/classes" finch/CanaryFiles.java finch/CanaryTest.java
+          java -cp "$RUNNER_TEMP/classes" com.winlator.CanaryTest
       - name: Check bundled runtime and install build tools
         run: |
           sudo apt-get -qq install -y zstd
@@ -33,6 +37,7 @@ jobs:
           tar --zstd -tf rootfs.tzst > "$RUNNER_TEMP/fs"
           grep -E 'opt/wine/bin/wine(64)?$' "$RUNNER_TEMP/fs"
           ls -lh box64
+          python3 "$GITHUB_WORKSPACE/finch/paths.py"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;24.0.8215888' 'cmake;3.22.1' 'platforms;android-35' 'build-tools;35.0.0'
       - run: python3 finch/prepare.py
       - run: gradle -p runtime :app:assembleDebug --console=plain --max-workers=3 -Dorg.gradle.jvmargs=-Xmx4g
@@ -40,7 +45,7 @@ jobs:
         run: |
           cp runtime/app/build/outputs/apk/debug/*.apk Finch-arm64.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Finch-arm64.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging Finch-arm64.apk | head -40
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging Finch-arm64.apk | sed -n '1,40p'
           unzip -tq Finch-arm64.apk
           sha256sum Finch-arm64.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
