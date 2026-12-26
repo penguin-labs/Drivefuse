@@ -64,3 +64,17 @@ for path in [activity, display, installer, java/'core/AppUtils.java']:
 
 edit(manifest, '@mipmap/ic_launcher','@drawable/finch_icon')
 shutil.copy('finch/finch_icon.xml', main/'res/drawable/finch_icon.xml')
+
+edit(activity, 'super.onActivityResult(requestCode, resultCode, data);','''super.onActivityResult(requestCode, resultCode, data);
+        if(finch!=null && resultCode==RESULT_OK && data!=null && data.getData()!=null)
+            finch.document(requestCode,data.getData());''')
+edit(display,'private String getWineStartCommand() {',r'''private String getWineStartCommand() {
+        if(getIntent().getBooleanExtra("finch_mono",false))
+            return "C:\\windows\\winhandler.exe /dir C:\\windows\\system32 \"msiexec.exe\" /i C:\\FinchMono.msi /qb /norestart";''')
+edit(display,'navigationView.setNavigationItemSelectedListener(this);','''navigationView.getMenu().add(0, 77550, 0, "Keyboard shortcuts");
+        navigationView.setNavigationItemSelectedListener(this);''')
+edit(display,'case R.id.menu_item_keyboard:', '''case 77550:
+                drawerLayout.closeDrawers();
+                Finch.keys(this,xServer);
+                break;
+            case R.id.menu_item_keyboard:''')

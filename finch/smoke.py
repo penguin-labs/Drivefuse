@@ -29,12 +29,16 @@ def wait_for(label,tap=True,limit=110):
     raise RuntimeError("Did not find "+label)
 
 print(adb("shell","getprop","ro.product.cpu.abilist"))
+adb("shell","wm","density","320")
 print(adb("install","-t","Finch-arm64.apk"))
 try:
     print(adb("shell","am","start","-W","-n","com.finchbox/com.winlator.MainActivity"))
     wait_for("Prepare runtime")
     wait_for("Create desktop")
     wait_for("Download from Discord",False)
+    wait_for("Use saved installer",False)
+    wait_for("Install / repair .NET (Wine Mono)")
+    wait_for("Cancel")
     wait_for("Runtime tools")
     wait_for("Performance")
     wait_for("Close")
@@ -42,7 +46,8 @@ try:
     # Verify retrieval when Discord's CDN is reachable. Never run the installer on CI.
     wait_for("Download from Discord")
     try:
-        wait_for("Run DiscordCanarySetup.exe",False,limit=45)
+        wait_for("Run DiscordCanarySetup.exe",False,limit=75)
+        wait_for("Save installer to Downloads",False)
     except RuntimeError:
         if not adb("shell","pidof","com.finchbox"):
             raise

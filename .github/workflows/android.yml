@@ -40,6 +40,10 @@ jobs:
 
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;24.0.8215888' 'cmake;3.22.1' 'platforms;android-35' 'build-tools;35.0.0'
       - run: python3 finch/paths.py
+      - name: Bundle verified Wine Mono for Wine 10.10
+        run: |
+          curl -fLsS --retry 3 -o runtime/app/src/main/assets/FinchMono.msi https://github.com/wine-mono/wine-mono/releases/download/wine-mono-10.1.0/wine-mono-10.1.0-x86.msi
+          echo 'c88c2431890bc32cacec8d7ea70e53a5ae4b95c8c55ca6e75ef8db0e4ccf1070  runtime/app/src/main/assets/FinchMono.msi' | sha256sum -c -
       - run: python3 finch/prepare.py
       - run: gradle -p runtime :app:assembleDebug --console=plain --max-workers=3 -Dorg.gradle.jvmargs=-Xmx4g
       - name: Verify APK
@@ -92,4 +96,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c SHA256SUMS
-          gh release create "finch-test-$GITHUB_RUN_NUMBER" Finch-arm64.apk SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Finch • ARM64 test $GITHUB_RUN_NUMBER" --notes "Unofficial Android debug APK built from Winlator 11.3 (LGPL-2.1). Source and build steps in finch/README.md on this tag. The app downloads the official Windows Canary installer on request. No Discord binaries bundled. Android setup smoke-tested only. Actual Canary compatibility unverified. Runtime diagnostics only, no Electron DevTools."
+          gh release create "finch-test-$GITHUB_RUN_NUMBER" Finch-arm64.apk SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Finch • ARM64 test $GITHUB_RUN_NUMBER" --notes "Unofficial Android debug APK built from Winlator 11.3 (LGPL-2.1). Source and build steps in finch/README.md on this tag. The app downloads the official Windows Canary installer on request. No Discord binaries bundled. Android setup smoke-tested only. Actual Canary compatibility unverified. Includes Wine Mono 10.1.0 (source https://github.com/wine-mono/wine-mono/releases/tag/wine-mono-10.1.0), keyboard shortcuts and installer save/restore."

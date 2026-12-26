@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 package com.winlator;
+import com.winlator.xserver.XKeycode;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -26,7 +27,7 @@ public final class Finch {
     static final String PREF="finch";
     final MainActivity a;
     TextView status, title, detail;
-    Button primary, secondary;
+    Button primary, secondary,repair,cache;
     ProgressBar bar;
     Container box;
     boolean busy;
@@ -60,7 +61,9 @@ public final class Finch {
         gap(card,12);
         primary=button(card,"",GOLD,BG);
         secondary=button(card,"",0xff2c3746,INK);
-        gap(page,14);
+        cache=button(page,"",CARD,BLUE);
+        repair=button(page,"Install / repair .NET (Wine Mono)",CARD,BLUE);
+        gap(page,8);
         detail=label(a,"",14,MUTED);
         page.addView(detail);
         Button tools=button(page,"Runtime tools",CARD,BLUE);
@@ -99,7 +102,7 @@ public final class Finch {
         b.setVisibility(View.VISIBLE); b.setText(text); b.setOnClickListener(v->{if(!busy)click.run();});
     }
     void waiting(String message){
-        busy=true; title.setText(message);status.setText("Keep Finch open while this finishes.");
+        cache.setVisibility(View.GONE);repair.setVisibility(View.GONE);busy=true; title.setText(message);status.setText("Keep Finch open while this finishes.");
         primary.setVisibility(View.GONE);secondary.setVisibility(View.GONE);
         bar.setVisibility(View.VISIBLE);bar.setIndeterminate(true);
         event(a,false,message);
@@ -145,6 +148,18 @@ public final class Finch {
         }
         File exe=CanaryFiles.installed(box.getUserDir());
         File setup=new File(box.getRootDir(),".wine/drive_c/DiscordCanarySetup.exe");
+        action(repair,"Install / repair .NET (Wine Mono)",()->new AlertDialog.Builder(a)
+            .setTitle("Install Wine Mono 10.1?")
+            .setMessage("Let the installer finish. Use Back and Exit to return to Finch, then try Canary setup again.")
+            .setPositiveButton("Install",(d,w)->mono()).setNegativeButton("Cancel",null).show());
+        if(CanaryFiles.windowsProgram(setup)){
+            action(cache,"Save installer to Downloads",()->a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream")
+                .putExtra(Intent.EXTRA_TITLE,"DiscordCanarySetup.exe"),740));
+        }else{
+            action(cache,"Use saved installer",()->a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),741));
+        }
         if(exe!=null){
             title.setText("Canary detected");
             status.setText("Windows build "+exe.getParentFile().getName().substring(4)+"  ·  "+box.getScreenSize());
@@ -164,7 +179,7 @@ public final class Finch {
         detail.setText("Use Back in the desktop for tools and Exit. If setup stalls, try opening the Wine desktop and running the installer from C:.");
         detail.setOnClickListener(null);
         if(CanaryFiles.windowsProgram(setup)){
-            detail.setText("Use Back in the desktop for tools and Exit. Tap here to download a fresh installer from Discord.");
+            detail.setText("Save a copy before uninstalling. Tap here to download a fresh installer.");
             detail.setTextColor(BLUE);
             detail.setOnClickListener(v->{
                 if(!busy)new AlertDialog.Builder(a).setTitle("Refresh installer?")
@@ -203,6 +218,94 @@ public final class Finch {
                 a.runOnUiThread(()->error(message));
             }
         },"Canary download").start();
+    }
+
+
+    static void keys(Activity a, com.winlator.xserver.XServer server){
+        LinearLayout p=column(a,16);
+        for(String combo:new String[]{"Ctrl + W","Ctrl + Alt + K"}){
+            button(p,combo,CARD,INK).setTag(combo);
+        }
+        LinearLayout mods=new LinearLayout(a);p.addView(mods);
+        CheckBox[] checks=new CheckBox[3];
+        String[] labels={"Ctrl","Alt","Shift"};
+        for(int i=0;i<3;i++){
+            checks[i]=new CheckBox(a);checks[i].setText(labels[i]);checks[i].setTextColor(INK);
+            mods.addView(checks[i]);
+        }
+        Spinner key=new Spinner(new android.view.ContextThemeWrapper(a,android.R.style.Theme_Material));
+        java.util.ArrayList<XKeycode> codes=new java.util.ArrayList<>();
+        for(XKeycode code:XKeycode.values())
+            if(code.name().matches("KEY_([A-Z0-9]|F[0-9]{1,2}|TAB|ENTER|ESC|SPACE|UP|DOWN|LEFT|RIGHT|BACKSPACE|DELETE)"))codes.add(code);
+        java.util.Collections.sort(codes,(x,y)->x.name().compareTo(y.name()));
+        java.util.List<String> names=new java.util.ArrayList<>();
+        for(XKeycode code:codes)names.add(code.name().substring(4));
+        key.setAdapter(new ArrayAdapter<String>(key.getContext(),android.R.layout.simple_spinner_dropdown_item,names));
+        p.addView(key,-1,dp(a,48));
+        Button send=button(p,"Send keys",GOLD,BG);
+        AlertDialog dialog=new AlertDialog.Builder(a,android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Keyboard shortcuts").setView(p).setNegativeButton("Cancel",null).show();
+        View.OnClickListener click=v->{
+            java.util.List<XKeycode> sequence=new java.util.ArrayList<>();
+            boolean preset=v!=send;
+            if(preset||checks[0].isChecked())sequence.add(XKeycode.KEY_CTRL_L);
+            if(preset?v==p.getChildAt(1):checks[1].isChecked())sequence.add(XKeycode.KEY_ALT_L);
+            if(!preset&&checks[2].isChecked())sequence.add(XKeycode.KEY_SHIFT_L);
+            sequence.add(preset?(v==p.getChildAt(0)?XKeycode.KEY_W:XKeycode.KEY_K):codes.get(key.getSelectedItemPosition()));
+            dialog.dismiss();
+            a.getWindow().getDecorView().postDelayed(()->{
+                if(a.isFinishing()||a.isDestroyed())return;
+                for(XKeycode k:sequence)server.injectKeyPress(k);
+                for(int i=sequence.size()-1;i>=0;i--)server.injectKeyRelease(sequence.get(i));
+            },180);
+        };
+        send.setOnClickListener(click);p.getChildAt(0).setOnClickListener(click);p.getChildAt(1).setOnClickListener(click);
+    }
+    File setupFile(){return new File(box.getRootDir(),".wine/drive_c/DiscordCanarySetup.exe");}
+    static void copyStream(InputStream in,OutputStream out)throws IOException{
+        if(in==null||out==null)throw new IOException();
+        byte[] b=new byte[65536]; int n;
+        while((n=in.read(b))!=-1)out.write(b,0,n);
+    }
+    void mono(){
+        waiting("Preparing Wine Mono 10.1");
+        new Thread(()->{
+            File dest=new File(setupFile().getParentFile(),"FinchMono.msi");
+            try{
+                try(InputStream in=a.getAssets().open("FinchMono.msi");OutputStream out=new FileOutputStream(dest)){
+                    copyStream(in,out);
+                }
+                if(dest.length()!=85491712L)throw new IOException();
+                a.runOnUiThread(()->{
+                    refresh();
+                    Intent i=new Intent(a,XServerDisplayActivity.class);
+                    i.putExtra("container_id",box.id).putExtra("finch_mono",true);
+                    a.startActivity(i);
+                });
+            }catch(IOException e){a.runOnUiThread(()->error("Wine Mono setup could not be copied. Check storage."));}
+        }).start();
+    }
+    void document(int request,android.net.Uri uri){
+        if(busy||box==null||(request!=740&&request!=741))return;
+        waiting(request==740?"Saving a copy":"Opening saved installer");
+        new Thread(()->{
+            try{
+                if(request==740){
+                    try(InputStream in=new FileInputStream(setupFile());OutputStream out=a.getContentResolver().openOutputStream(uri,"wt")){
+                        copyStream(in,out);
+                    }
+                }else{
+                    try(InputStream in=a.getContentResolver().openInputStream(uri)){
+                        if(in==null)throw new IOException();
+                        CanaryFiles.save(in,-1,setupFile(),new CanaryFiles.Listener(){
+                            public void response(String h,int c){}
+                            public void progress(long b,long t){}
+                        });
+                    }
+                }
+                a.runOnUiThread(()->{refresh();status.setText(request==740?"Saved. After reinstalling, choose Use saved installer.":"Restored. Only run installers you saved from Discord.");});
+            }catch(Exception e){a.runOnUiThread(()->error("Could not copy installer. Check the file and available space."));}
+        }).start();
     }
 
     static synchronized void event(Context c,boolean network,String text){
