@@ -80,6 +80,7 @@ jobs:
           target: google_apis
           disk-size: 6144M
           profile: pixel_5
+          disable-animations: false
           script: python3 deskport/smoke.py
   prerelease:
     needs: emulator

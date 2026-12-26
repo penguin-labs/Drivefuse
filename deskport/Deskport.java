@@ -115,6 +115,7 @@ public final class Deskport {
     void refresh(){
         if(a.isFinishing()||a.isDestroyed())return;
         busy=false;status.setTextColor(MUTED);
+        cache.setVisibility(View.GONE);repair.setVisibility(View.GONE);apps.setVisibility(View.GONE);
         secondary.setVisibility(View.GONE);bar.setVisibility(View.GONE);
         RootFS fs=RootFS.find(a);
         boolean ready=fs.isValid() && fs.getVersion()>=RootFSInstaller.LATEST_VERSION;

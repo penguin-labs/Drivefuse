@@ -7,7 +7,9 @@ from xml.etree import ElementTree
 def adb(*args):
     return sp.check_output(["adb",*args],timeout=100).decode().strip()
 
-def wait_for(label,tap=True,limit=110):
+def wait_for(label,tap=True,limit=120):
+    previous={"Create desktop":"Prepare runtime","Start desktop":"Create desktop","Run DiscordSetup.exe":"Download Discord for Windows","Run":"Run DiscordSetup.exe","OK":"My files (D:)","Cancel":"Install / repair .NET (Wine Mono)"}
+    last=time.monotonic()
     stop=time.monotonic()+limit
     seen=[]
     while time.monotonic()<stop:
@@ -18,6 +20,16 @@ def wait_for(label,tap=True,limit=110):
         except (ElementTree.ParseError,sp.CalledProcessError):
             continue
         seen=[item.get("text","") for item in root.iter("node") if item.get("text")]
+        retry=previous.get(label,"-")
+        if time.monotonic()-last>7 and retry in seen and label not in seen:
+            for element in root.iter("node"):
+                if element.get("text")==retry:
+                    x,y,r,b=map(int,re.findall(r"\d+",element.get("bounds")))
+                    print("Retrying",retry,flush=True)
+                    adb("shell","input","tap",str((x+r)//2),str((y+b)//2))
+                    last=time.monotonic()
+                    break
+            continue
         for item in root.iter("node"):
             if item.get("text","").casefold()!=label.casefold():continue
             print("Observed",label,flush=True)
@@ -30,9 +42,12 @@ def wait_for(label,tap=True,limit=110):
 
 print(adb("shell","getprop","ro.product.cpu.abilist"))
 adb("shell","wm","density","320")
+time.sleep(6)
+adb("shell","wm","dismiss-keyguard")
 print(adb("install","-t","Deskport-arm64.apk"))
 try:
     print(adb("shell","am","start","-W","-n","com.deskport/com.winlator.MainActivity"))
+    time.sleep(3)
     wait_for("Prepare runtime")
     wait_for("Create desktop")
     wait_for("Start desktop",False)
@@ -49,7 +64,7 @@ try:
     for attempt in range(15):
         time.sleep(4)
         print(adb("shell","dumpsys","activity","activities").split("mResumedActivity:")[-1][:125],flush=True)
-        matches=adb("shell","run-as","com.deskport","find","files/rootfs/home","-iname","Discord.exe")
+        matches=adb("shell","run-as com.deskport find files/rootfs/home -iname Discord.exe 2>/dev/null || true")
         if matches:
             print("Installed file detected",matches[:200])
             break
